@@ -70,3 +70,7 @@ def test_se3_adjoint(t, xi):
     T1 = T * SE3.Exp(xi)
     T2 = SE3.Exp(xip) * T
     assert np.allclose(T1.to_matrix(), T2.to_matrix())
+
+
+
+### numerical jacobian

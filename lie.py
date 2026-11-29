@@ -243,9 +243,10 @@ class SO3:
         I = np.eye(3)
         if angle < EPS:
             # sin theta / theta -> 1
-            # (cos theta - 1) -> 0
+            # (cos theta - 1) -> 0 
             T = cls.hat(tau)
             R = I + T 
+            # TODO - consider second order?
         else:
             # rodrigues
             U = cls.hat(tau/angle)
@@ -268,6 +269,8 @@ class SO3:
             to recover the angle and the axis.
 
             Inverse of Exp (up to 2pi periodicity).
+
+         TODO the derivation - Barfoot 7.28 and atan2
         """
         t = self.vee(self._R-self._R.T)/2
         sinA = t.norm()  # forces angle in [0,pi].
@@ -340,7 +343,8 @@ class SO3:
         t = tau.norm()  # angle
         Phi = cls.hat(tau)
         I = np.eye(3)
-        if t < EPS:                        # 0/0 in the coefficients as t -> 0
+        EPS2 = 10**(-4)
+        if t < EPS2:                        # 0/0 in the coefficients as t -> 0
             a = 0.5 - t*t/24.0             # (1-cos t)/t^2  -> 1/2 - t^2/24
             b = 1.0/6.0 - t*t/120.0        # (t-sin t)/t^3  -> 1/6 - t^2/120
         else:
@@ -366,7 +370,8 @@ class SO3:
         t = tau.norm()
         Phi = cls.hat(tau)
         I = np.eye(3)
-        if t < EPS:                        # 1/t^2 - (1+cos t)/(2 t sin t) -> 1/12 + t^2/720
+        EPS2 = 10**(-4)
+        if t < EPS2:                        # 1/t^2 - (1+cos t)/(2 t sin t) -> 1/12 + t^2/720
             c = 1.0/12.0 + t*t/720.0
         else:
             c = 1.0/(t*t) - (1.0 + math.cos(t)) / (2.0*t*math.sin(t))
@@ -407,6 +412,7 @@ class SO3:
         relative = self.inverse() * other
         return relative.Log().norm() < tol
 
+    # TODO add adjoint
 
 
 def compute_frechet_average(rots: list[SO3], iters: int =20) -> SO3:
@@ -542,6 +548,7 @@ class SE3:
         V = SO3.left_jacobian(tau.theta)
         t = V @ tau.rho.to_numpy()
         return cls(R, Vec3(*t))
+        # TODO consider the closed form formula Barfoot 7.44
 
 
     def Log(self) -> SE3Tangent:
@@ -601,7 +608,8 @@ class SE3:
                     =  [ R  [t]_x*R  * [rho
                          O     R   ]    theta]
 
-            TODO : note on derivation
+            Note on derivation :
+                 manipulate the conjugation formula, with the identity R theta hat R^T = (R theta) hat, and reading the components of the corresponding twist.
         """
         Ad = np.zeros((6,6))
         R = self._R.to_matrix()
@@ -610,5 +618,70 @@ class SE3:
         Ad[3:,3:] = R
         Ad[:3,3:] = tx @ R
         return Ad
+
+    @staticmethod
+    def _Q(rho: Vec3, theta: Vec3) -> np.ndarray:        # 3x3 coupling block
+        """SE(3) left-Jacobian coupling block Q (Barfoot eq. 7.86).
+        
+
+            note: Can be derived using the split-transport approach ?? Check TODO derivation in notes**.md
+        """
+        px = SO3.hat(rho)        # [rho]_x
+        tx = SO3.hat(theta)      # [theta]_x   (Barfoot's phi^)
+        ph = theta.norm()        # phi = ||theta||
+
+        EPS2 = 10**(-4)
+        if ph > EPS2: 
+            s, c = math.sin(ph), math.cos(ph)
+            c1 = (ph - s) / ph**3
+            c2 = (ph*ph + 2*c - 2) / (2*ph**4)
+            c3 = (2*ph -3*s+ph*c) / (2*ph**5)
+        else:  # Taylor limits for small angle ph
+ # For 0/0 and for CATASTROPHIC CANCELLATION
+            c1 = 1.0/6.0 - ph*ph/120.0
+            c2 = 1.0/24.0 - ph*ph/720.0
+            c3 = 1.0/120.0 - ph*ph/2520.0
+
+        return (  0.5 * px
+                 + c1 * (tx@px + px@tx + tx@px@tx)
+                 + c2 * (tx@tx@px + px@tx@tx - 3.0*tx@px@tx)
+                 + c3 * (tx@px@tx@tx + tx@tx@px@tx) )
+
+    @classmethod
+    def left_jacobian(cls, xi: SE3Tangent) -> np.ndarray:
+        Jl = SO3.left_jacobian(xi.theta)
+        Q  = cls._Q(xi.rho, xi.theta)
+        J = np.zeros((6, 6))
+        J[:3, :3] = Jl
+        J[3:, 3:] = Jl
+        J[:3, 3:] = Q
+        return J
+
+    @classmethod
+    def left_jacobian_inv(cls, xi: SE3Tangent) -> np.ndarray:   # 6x6
+        Jli = SO3.left_jacobian_inv(xi.theta)
+        Q   = cls._Q(xi.rho, xi.theta)
+        Ji = np.zeros((6, 6))
+        Ji[:3, :3] = Jli
+        Ji[3:, 3:] = Jli
+        Ji[:3, 3:] = -Jli @ Q @ Jli
+        return Ji
+
+    @classmethod
+    def right_jacobian(cls, xi: SE3Tangent) -> np.ndarray:
+        """Right Jacobian  J_r(xi) = J_l(-xi).
+
+        The SO(3) shortcut J_r = J_l^T does NOT hold for SE(3) (the Q block
+        breaks it), so use the negated-tangent form.
+        """
+        return cls.left_jacobian(SE3Tangent(-xi.rho, -xi.theta))
+ 
+    @classmethod
+    def right_jacobian_inv(cls, xi: SE3Tangent) -> np.ndarray:   # 6x6
+        """Inverse right Jacobian  J_r^{-1}(xi) = J_l^{-1}(-xi)."""
+        return cls.left_jacobian_inv(SE3Tangent(-xi.rho, -xi.theta))   
+
+
+
 
 

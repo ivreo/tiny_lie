@@ -7,6 +7,7 @@ from tests.conftest import rotation_vectors
 
 
 
+# TODO rename to include SO3 so3
 def _numerical_left_jacobian(tau: Vec3, h: float = 1e-6) -> np.ndarray: 
     """ Left Jacobian computed via finite differences in the tangent space
 
@@ -26,6 +27,7 @@ def _numerical_left_jacobian(tau: Vec3, h: float = 1e-6) -> np.ndarray:
     return np.column_stack(cols)
 
 
+# TODO rename to include SO3 so3
 def _numerical_right_jacobian(tau: Vec3, h: float = 1e-6) -> np.ndarray: 
     """ Right Jacobian computed via finite differences in the tangent space
 
