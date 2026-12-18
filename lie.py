@@ -483,7 +483,10 @@ class SE3Tangent:
         M[:3, 3]  = self._rho.to_numpy()
         return M
 
-
+    @classmethod
+    def vee(cls, M: np.ndarray) -> SE3Tangent:
+        """se(3) vee: inverse of hat, 4x4 element xi^ back to the tangent."""
+        return cls(Vec3(*M[:3, 3]), SO3.vee(M[:3, :3]))
 
 class SE3:
     """ A rigid motion in 3D: an element of SE(3)
@@ -512,6 +515,15 @@ class SE3:
         """
         return cls(SO3(T[:3, :3]), Vec3(*T[:3, 3]))
 
+    @classmethod
+    def identity(cls) -> SE3:
+        return cls(SO3(np.eye(3)), Vec3(0.0, 0.0, 0.0))
+
+    @property
+    def R(self) -> SO3: return self._R
+
+    @property
+    def t(self) -> Vec3: return self._t
     def __mul__(self, other: SE3) -> SE3:
         # [[R1,t1],[0,1]] @ [[R2,t2],[0,1]] = [[R1R2, R1 t2 + t1],[0,1]]
         return SE3(self._R * other._R,
@@ -680,6 +692,12 @@ class SE3:
     def right_jacobian_inv(cls, xi: SE3Tangent) -> np.ndarray:   # 6x6
         """Inverse right Jacobian  J_r^{-1}(xi) = J_l^{-1}(-xi)."""
         return cls.left_jacobian_inv(SE3Tangent(-xi.rho, -xi.theta))   
+
+
+    def approx_eq(self, other: SE3, tol: float = 1e-9) -> bool:
+        """Geodesic equality: norm of the twist between self and other, zero iff same motion."""
+        diff = (self.inverse() * other).Log().to_numpy()
+        return float(np.linalg.norm(diff)) < tol
 
 
 
